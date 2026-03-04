@@ -1,0 +1,27 @@
+# Xcode
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+DerivedData/
+build/
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Models (large binary files)
+LocalLLMChat/Models/*.gguf
+
+# Local package override (large xcframework binary)
+LocalLLMClient/Frameworks/
+
+# AI Tools
+.claude/
+.agent/
+.codex/
+.cursor/
