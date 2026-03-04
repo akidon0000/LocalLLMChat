@@ -4,6 +4,7 @@ import FoundationModels
 
 // MARK: - ViewModel
 
+@MainActor
 @Observable
 final class ChatViewModel {
     var messages: [ChatMessage] = []
@@ -24,41 +25,61 @@ final class ChatViewModel {
             backend: .foundationModel
         ),
         LLMModelInfo(
-            id: "qwen3.5-0.8b-mxfp4",
-            name: "Qwen3.5 0.8B mxfp4",
-            sizeDescription: "602 MB",
-            backend: .mlx(huggingFaceId: "mlx-community/Qwen3.5-0.8B-mxfp4")
+            id: "qwen3.5-0.8b-4bit",
+            name: "Qwen3.5 0.8B 4bit",
+            sizeDescription: "625 MB",
+            backend: .mlx(huggingFaceId: "mlx-community/Qwen3.5-0.8B-4bit")
         ),
         LLMModelInfo(
-            id: "qwen3.5-0.8b-mxfp8",
-            name: "Qwen3.5 0.8B mxfp8",
-            sizeDescription: "978 MB",
-            backend: .mlx(huggingFaceId: "mlx-community/Qwen3.5-0.8B-mxfp8")
+            id: "qwen3.5-0.8b-6bit",
+            name: "Qwen3.5 0.8B 6bit",
+            sizeDescription: "813 MB",
+            backend: .mlx(huggingFaceId: "mlx-community/Qwen3.5-0.8B-6bit")
         ),
         LLMModelInfo(
-            id: "qwen3.5-2b-mxfp4",
-            name: "Qwen3.5 2B mxfp4",
-            sizeDescription: "1.66 GB",
-            backend: .mlx(huggingFaceId: "mlx-community/Qwen3.5-2B-mxfp4")
+            id: "qwen3.5-0.8b-8bit",
+            name: "Qwen3.5 0.8B 8bit",
+            sizeDescription: "1 GB",
+            backend: .mlx(huggingFaceId: "mlx-community/Qwen3.5-0.8B-8bit")
         ),
         LLMModelInfo(
-            id: "qwen3.5-2b-mxfp8",
-            name: "Qwen3.5 2B mxfp8",
-            sizeDescription: "2.6 GB",
-            backend: .mlx(huggingFaceId: "mlx-community/Qwen3.5-2B-mxfp8")
+            id: "qwen3.5-2b-4bit",
+            name: "Qwen3.5 2B 4bit",
+            sizeDescription: "1.72 GB",
+            backend: .mlx(huggingFaceId: "mlx-community/Qwen3.5-2B-4bit")
         ),
         LLMModelInfo(
-            id: "qwen3.5-4b-mxfp4",
-            name: "Qwen3.5 4B mxfp4",
-            sizeDescription: "2.9 GB",
-            backend: .mlx(huggingFaceId: "mlx-community/Qwen3.5-4B-mxfp4")
+            id: "qwen3.5-2b-6bit",
+            name: "Qwen3.5 2B 6bit",
+            sizeDescription: "2.19 GB",
+            backend: .mlx(huggingFaceId: "mlx-community/Qwen3.5-2B-6bit")
         ),
         LLMModelInfo(
-            id: "qwen3.5-4b-mxfp8",
-            name: "Qwen3.5 4B mxfp8",
-            sizeDescription: "5.01 GB",
-            backend: .mlx(huggingFaceId: "mlx-community/Qwen3.5-4B-mxfp8")
+            id: "qwen3.5-2b-8bit",
+            name: "Qwen3.5 2B 8bit",
+            sizeDescription: "2.66 GB",
+            backend: .mlx(huggingFaceId: "mlx-community/Qwen3.5-2B-8bit")
         ),
+        LLMModelInfo(
+            id: "Qwen3.5-4B-MLX-4bit",
+            name: "Qwen3.5 4B MLX 4bit",
+            sizeDescription: "3.03 GB",
+            backend: .mlx(huggingFaceId: "mlx-community/Qwen3.5-4B-MLX-4bit")
+        ),
+        LLMModelInfo(
+            id: "Qwen3.5-4B-MLX-2bit",
+            name: "Qwen3.5 4B MLX 2bit",
+            sizeDescription: "1.72 GB",
+            backend: .mlx(huggingFaceId: "mlx-community/Qwen3.5-2B-MLX-4bit")
+        ),
+        LLMModelInfo(
+            id: "Qwen3.5-0.B-MLX-4bit",
+            name: "Qwen3.5 0.8B MLX 4bit",
+            sizeDescription: "625 MB",
+            backend: .mlx(huggingFaceId: "mlx-community/Qwen3.5-0.8B-MLX-4bit")
+        ),
+        
+        
     ]
 
     private var mlxClient: MLXModelClient?
@@ -72,7 +93,7 @@ final class ChatViewModel {
 
     private var modelLoaded = false
     private var generateTask: Task<Void, Never>?
-    private var memoryTimer: Timer?
+    nonisolated(unsafe) private var memoryTimer: Timer?
 
     init() {
         selectedModel = availableModels[0]
@@ -120,11 +141,10 @@ final class ChatViewModel {
             switch selectedModel.backend {
             case .mlx(let huggingFaceId):
                 let newClient = MLXModelClient(temperature: 0.6, topP: 1.0)
+                isDownloading = true
                 try await newClient.load(id: huggingFaceId) { [weak self] progress in
                     Task { @MainActor [weak self] in
-                        guard let self else { return }
-                        self.isDownloading = true
-                        self.downloadProgress = progress
+                        self?.downloadProgress = progress
                     }
                 }
                 mlxClient = newClient
@@ -165,6 +185,7 @@ final class ChatViewModel {
         guard !text.isEmpty, !isGenerating else { return }
 
         inputText = ""
+        isGenerating = true
         messages.append(ChatMessage(role: .user, content: text))
 
         generateTask = Task {
@@ -185,22 +206,42 @@ final class ChatViewModel {
     // MARK: - Generation
 
     private func generate() async {
+        // モデル未ロード時はロードを試みる
         if !modelLoaded {
             await loadModel()
         }
-        guard modelLoaded else { return }
+        guard modelLoaded else {
+            isGenerating = false
+            return
+        }
 
         isGenerating = true
+
         let assistantMessage = ChatMessage(role: .assistant, content: "")
         messages.append(assistantMessage)
         let idx = messages.count - 1
 
         do {
             let history = Array(messages.dropLast())
-            let stream = try await makeStream(for: history)
-            for await chunk in stream {
-                if Task.isCancelled { break }
-                messages[idx].content += chunk
+
+            switch selectedModel.backend {
+            case .mlx:
+                guard let mlxClient else { throw GenerateError.clientNotReady }
+                try await mlxClient.generateResponse(to: history) { [weak self] text in
+                    guard let self, !Task.isCancelled else { return }
+                    self.messages[idx].content += text
+                }
+
+            case .foundationModel:
+                if #available(iOS 26.0, *) {
+                    let stream = try await foundationClient.streamResponse(to: history)
+                    for await chunk in stream {
+                        if Task.isCancelled { break }
+                        messages[idx].content += chunk
+                    }
+                } else {
+                    throw GenerateError.clientNotReady
+                }
             }
         } catch {
             if !Task.isCancelled {
@@ -210,19 +251,6 @@ final class ChatViewModel {
 
         isGenerating = false
         statusText = selectedModel.name
-    }
-
-    private func makeStream(for messages: [ChatMessage]) async throws -> AsyncStream<String> {
-        switch selectedModel.backend {
-        case .mlx:
-            guard let mlxClient else { throw GenerateError.clientNotReady }
-            return try await mlxClient.streamResponse(to: messages)
-        case .foundationModel:
-            if #available(iOS 26.0, *) {
-                return try await foundationClient.streamResponse(to: messages)
-            }
-            throw GenerateError.clientNotReady
-        }
     }
 }
 

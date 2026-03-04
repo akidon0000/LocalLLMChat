@@ -59,8 +59,12 @@ final actor MLXModelClient {
 
     // MARK: - Generation
 
-    /// チャット履歴を受け取り、ストリーミングで応答テキストを返す。
-    func streamResponse(to messages: [ChatMessage]) async throws -> AsyncStream<String> {
+    /// チャット履歴を受け取り、コールバックでチャンクを返す。
+    /// actor 上で直接生成ストリームをイテレートし、チャンクごとにコールバックを呼ぶ。
+    func generateResponse(
+        to messages: [ChatMessage],
+        onChunk: @MainActor @Sendable (String) -> Void
+    ) async throws {
         guard let modelContainer else {
             throw MLXModelError.modelNotLoaded
         }
@@ -84,22 +88,17 @@ final actor MLXModelClient {
         // トークナイズ
         let lmInput = try await modelContainer.prepare(input: userInput)
 
-        // 生成ストリームを開始
+        // 生成ストリームを開始し、直接イテレート
         let generationStream = try await modelContainer.generate(
             input: lmInput,
             parameters: generateParameters
         )
 
-        return AsyncStream { continuation in
-            let task = Task {
-                for await event in generationStream {
-                    if case .chunk(let text) = event {
-                        continuation.yield(text)
-                    }
-                }
-                continuation.finish()
+        for await event in generationStream {
+            if Task.isCancelled { break }
+            if case .chunk(let text) = event {
+                await onChunk(text)
             }
-            continuation.onTermination = { _ in task.cancel() }
         }
     }
 
